@@ -200,6 +200,12 @@ try {
   await assertWebp(entries[names[0]], join(dir, names[0]), 640, 360);
   await assertWebp(entries[names[1]], join(dir, names[1]), 768, 432);
   console.log(`PASS ${step}: processing → completed; 2 decodable WebPs in ${archive.length}-byte ZIP`);
+  if (process.env.SNAPOTTER_RESTART_RECEIPT) {
+    await writeFile(process.env.SNAPOTTER_RESTART_RECEIPT, JSON.stringify({
+      url: terminal.result.downloadUrl,
+      zip: archive.toString('base64'),
+    }));
+  }
 } catch (error) {
   console.error(`FAIL ${step}: ${error.stack ?? error}`);
   process.exitCode = 1;

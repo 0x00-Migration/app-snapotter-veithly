@@ -29,13 +29,24 @@ let database: ReturnType<typeof Bun.spawn> | undefined;
 async function stop(signal: string, code = 0) {
   if (stopping) return;
   stopping = true;
-  // The runtime signals the whole group. Use PostgreSQL's fast shutdown so
-  // an open connection cannot consume the group's entire shutdown window.
-  if (database?.exitCode === null) database.kill('SIGINT');
-  await closeApi?.(signal);
+  // The runtime can signal the whole group at once. If Valkey has already
+  // stopped, upstream's BullMQ cleanup may keep waiting for it to reconnect.
+  try {
+    if (closeApi) await Promise.race([closeApi(signal), Bun.sleep(400)]);
+  } catch (error) {
+    console.error('[snapotter] API shutdown:', error instanceof Error ? error.message : String(error));
+  }
+  // Reserve most of the runtime's shutdown window for the database checkpoint.
+  if (database?.exitCode === null) database.kill('SIGINT'); // PostgreSQL fast shutdown
   for (const child of children) if (child !== database && child.exitCode === null) child.kill('SIGTERM');
-  await Promise.race([Promise.all(children.map(child => child.exited)), Bun.sleep(2500)]);
-  process.exit(code);
+  const nativeStopped = Promise.all(children.map(child => child.exited));
+  const clean = await Promise.race([nativeStopped.then(() => true), Bun.sleep(5500).then(() => false)]);
+  if (!clean) {
+    console.error('[snapotter] Timed out waiting for native services to stop.');
+    for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');
+    await Promise.race([nativeStopped, Bun.sleep(500)]);
+  }
+  process.exit(clean ? code : 1);
 }
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => void stop(signal));
 
