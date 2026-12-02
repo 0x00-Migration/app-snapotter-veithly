@@ -1,2 +1,5 @@
 node_modules/
 .acde/
+.acde.next/
+.stage/
+snapotter-linux-x64.tar.gz

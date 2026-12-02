@@ -1,0 +1,120 @@
+diff --git a/apps/web/src/App.tsx b/apps/web/src/App.tsx
+index cf4e34e..d078e68 100644
+--- a/apps/web/src/App.tsx
++++ b/apps/web/src/App.tsx
+@@ -3,6 +3,7 @@ import { Component, type ErrorInfo, lazy, type ReactNode, Suspense, useEffect }
+ import {
+   type ClientOnErrorFunction,
+   createBrowserRouter,
++  createHashRouter,
+   Navigate,
+   Outlet,
+   useHref,
+@@ -12,7 +13,7 @@ import {
+ // and degrades view transitions and flushSync navigations to a console warning.
+ import { RouterProvider } from "react-router/dom";
+ import { Toaster, toast } from "sonner";
+-import { appUrl, BASE_PATH } from "@/lib/app-url";
++import { appUrl, BASE_PATH, isDopame } from "@/lib/app-url";
+ import { ConnectionMonitor } from "./components/common/connection-monitor";
+ import { KeyboardShortcutProvider } from "./components/common/keyboard-shortcut-provider";
+ import { MigrationBanner } from "./components/common/migration-banner";
+@@ -37,6 +38,7 @@ const ChangePasswordPage = lazy(() =>
+ );
+ const FilesPage = lazy(() => import("./pages/files-page").then((m) => ({ default: m.FilesPage })));
+ const HomePage = lazy(() => import("./pages/home-page").then((m) => ({ default: m.HomePage })));
++const Workbench = lazy(() => import("./desktop/workbench.jsx").then((m) => ({ default: m.Workbench })));
+ const LoginPage = lazy(() => import("./pages/login-page").then((m) => ({ default: m.LoginPage })));
+ const PrivacyPolicyPage = lazy(() =>
+   import("./pages/privacy-policy-page").then((m) => ({ default: m.PrivacyPolicyPage })),
+@@ -194,7 +196,7 @@ function RootLayout() {
+ const reportRouterError: ClientOnErrorFunction = (error, { errorInfo }) =>
+   reportRenderError(error, errorInfo);
+ 
+-const router = createBrowserRouter(
++const router = (isDopame ? createHashRouter : createBrowserRouter)(
+   [
+     {
+       element: <RootLayout />,
+@@ -203,6 +205,7 @@ const router = createBrowserRouter(
+         { path: "/change-password", element: <ChangePasswordPage /> },
+         { path: "/automate", element: <AutomatePage /> },
+         { path: "/files", element: <FilesPage /> },
++        ...(isDopame ? [{ path: "/workbench", element: <Workbench /> }] : []),
+         { path: "/privacy", element: <PrivacyPolicyPage /> },
+         { path: "/editor", element: <EditorPage /> },
+         // Legacy 1.x color tools were consolidated into adjust-colors;
+@@ -217,7 +220,7 @@ const router = createBrowserRouter(
+       ],
+     },
+   ],
+-  { basename: BASE_PATH || "/" },
++  { basename: isDopame ? "/" : BASE_PATH || "/" },
+ );
+ 
+ export function App() {
+diff --git a/apps/web/src/lib/app-url.ts b/apps/web/src/lib/app-url.ts
+index af6f0dc..148f42f 100644
+--- a/apps/web/src/lib/app-url.ts
++++ b/apps/web/src/lib/app-url.ts
+@@ -5,7 +5,12 @@ export const BASE_PATH =
+     ? ""
+     : (document.querySelector("base")?.getAttribute("href") ?? "/").replace(/\/$/, "");
+ 
++export const isDopame = BASE_PATH === "/app/snapotter";
++
+ export function appUrl(path: string): string {
++  if (isDopame && path.startsWith("/api/")) return path;
++  if (isDopame && path === "/api") return path;
++  if (isDopame && path === "/") return `${BASE_PATH}/index.html`;
+   return `${BASE_PATH}${path}`;
+ }
+ 
+diff --git a/apps/web/src/pages/home-page.tsx b/apps/web/src/pages/home-page.tsx
+index 237157e..b0e4b45 100644
+--- a/apps/web/src/pages/home-page.tsx
++++ b/apps/web/src/pages/home-page.tsx
+@@ -12,6 +12,7 @@ import { useFuseSearch } from "@/hooks/use-fuse-search.js";
+ import { usePageTitle } from "@/hooks/use-page-title.js";
+ import { useRecentTools } from "@/hooks/use-recent-tools.js";
+ import { useTypeToSearch } from "@/hooks/use-type-to-search.js";
++import { isDopame } from "@/lib/app-url";
+ import { canRecordFeedback } from "@/lib/feedback";
+ import type { FeedbackPromptVariant } from "@/lib/feedback.js";
+ import { trackFeedbackPromptDismissed, trackFeedbackPromptShown } from "@/lib/feedback.js";
+@@ -53,7 +54,7 @@ function saveCollapsedSections(collapsed: Set<string>) {
+ const SECTION_TABS = new Set<string>(["all", ...SECTIONS.map((s) => s.id)]);
+ 
+ export function HomePage() {
+-  const { t } = useTranslation();
++  const { t, locale } = useTranslation();
+   const [activeTab, setActiveTab] = useState<string>("all");
+   const [search, setSearch] = useState("");
+   const { fetch: fetchSettings, disabledTools, experimentalEnabled, loaded } = useSettingsStore();
+@@ -179,6 +180,14 @@ export function HomePage() {
+       <div>
+         <h1 className="sr-only">{t.homePage.heading}</h1>
+         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
++          {isDopame && (
++            <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-4 py-3">
++              <Link to="/workbench" className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-light">
++                {locale.startsWith("zh") ? "本地文件工作台" : "Local workbench"}
++              </Link>
++              <p className="text-sm text-muted-foreground">{locale.startsWith("zh") ? "图片压缩、PDF 合并、视频转码和批量转换" : "Compress images, merge PDFs, transcode video, or convert a batch."}</p>
++            </div>
++          )}
+           <HomeSearchBar
+             value={search}
+             onChange={setSearch}
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index bfae56c..2a77bed 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -70,6 +70,6 @@ export default defineConfig({
+     // shipped JS, so browsers never fetch them. Off entirely when not uploading.
+     sourcemap: sentryAuthToken ? "hidden" : false,
+     // Keeps @snapotter/shared in one chunk (#1296); see vite.chunks.ts.
+-    rolldownOptions: { output: { codeSplitting } },
++    rolldownOptions: { external: [/^acde:/], output: { codeSplitting } },
+   },
+ });

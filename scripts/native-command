@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+name=${0##*/}
+case "$name" in
+  ffmpeg|ffprobe)
+    if [ -x "$base/static/$name" ]; then exec "$base/static/$name" "$@"; fi ;;
+esac
+export LD_LIBRARY_PATH="$base/lib"
+case "$name" in
+  exiftool)
+    export PERL5LIB="$base/perl"
+    exec "$base/bin/perl" "$base/bin/exiftool" "$@" ;;
+  gs)
+    for version in "$base"/usr/share/ghostscript/[0-9]*; do
+      export GS_LIB="$version/Resource/Init:$version/lib:$version/Resource:$base/usr/share/ghostscript/fonts"
+    done ;;
+esac
+exec "$base/bin/$name" "$@"

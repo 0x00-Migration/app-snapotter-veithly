@@ -1,0 +1,143 @@
+diff --git a/apps/api/src/db/migrate-from-sqlite.ts b/apps/api/src/db/migrate-from-sqlite.ts
+index e6d0d01..f3468e0 100644
+--- a/apps/api/src/db/migrate-from-sqlite.ts
++++ b/apps/api/src/db/migrate-from-sqlite.ts
+@@ -381,12 +381,12 @@ export async function migrateFromSqlite(
+   sqlitePath: string,
+   opts: { force: boolean },
+ ): Promise<MigrationResult> {
+-  const { default: Database } = await import("better-sqlite3"); // lazy: only the migrator needs it
++  const { Database } = await import("bun:sqlite"); // lazy: only the migrator needs it
+   // Intentionally also called by the boot path (idempotent via advisory lock + drizzle journal)
+   // so the CLI works standalone; do not remove.
+   await runMigrations();
+ 
+-  const sqlite = new Database(sqlitePath, { readonly: true, fileMustExist: true });
++  const sqlite = new Database(sqlitePath, { readonly: true, create: false });
+   const detached: DetachedIdentity[] = [];
+   const result: MigrationResult = { tables: {}, detached };
+   try {
+diff --git a/apps/api/src/db/sqlite-import.ts b/apps/api/src/db/sqlite-import.ts
+index 9fda10a..50c6253 100644
+--- a/apps/api/src/db/sqlite-import.ts
++++ b/apps/api/src/db/sqlite-import.ts
+@@ -66,7 +66,7 @@ export async function countLibraryBlobs(
+   sqlitePath: string,
+   filesStoragePath: string,
+ ): Promise<{ present: number; missing: number }> {
+-  const { default: Database } = await import("better-sqlite3");
++  const { Database } = await import("bun:sqlite");
+   const s = new Database(sqlitePath, { readonly: true });
+   let present = 0;
+   let missing = 0;
+@@ -104,8 +104,8 @@ export async function analyzeSqlite(
+   sqlitePath: string,
+   filesStoragePath: string,
+ ): Promise<AnalyzeReport> {
+-  const { default: Database } = await import("better-sqlite3");
+-  const s = new Database(sqlitePath, { readonly: true, fileMustExist: true });
++  const { Database } = await import("bun:sqlite");
++  const s = new Database(sqlitePath, { readonly: true, create: false });
+   const tables: Record<string, number> = {};
+   const badStatuses = new Set<string>();
+   try {
+diff --git a/apps/api/src/index.ts b/apps/api/src/index.ts
+index 8b20714..dcd2451 100644
+--- a/apps/api/src/index.ts
++++ b/apps/api/src/index.ts
+@@ -4,7 +4,7 @@ import cookie from "@fastify/cookie";
+ import cors from "@fastify/cors";
+ import rateLimit from "@fastify/rate-limit";
+ import { trace } from "@opentelemetry/api";
+-import { getDispatcherStatus, initDispatcher, isGpuAvailable } from "@snapotter/ai";
++import { getDispatcherStatus, isGpuAvailable } from "@snapotter/ai";
+ import { configureSharpConcurrency } from "@snapotter/image-engine";
+ import { ANALYTICS_EVENTS, APP_VERSION, SafeError } from "@snapotter/shared";
+ import { eq, sql } from "drizzle-orm";
+@@ -325,7 +325,7 @@ await startAnalyticsGateListener();
+ // than a fatal startup crash (Sentry NODE-12).
+ ensureAiDirs();
+ let initialOcrRuntimeReconciliation: Promise<boolean> | undefined;
+-startInterruptedInstallRecovery({
++if (process.env.SNAPOTTER_DOPAME !== "1") startInterruptedInstallRecovery({
+   onRecovered: () => {
+     if (!acquireInstallLock("__startup_ocr_reconcile__")) return false;
+     const installLockFd = getInstallLockFdForChild();
+@@ -374,6 +374,28 @@ const app = Fastify({
+   pluginTimeout: 60_000,
+ });
+ 
++// acdev 1.2.3 can report a truncated Unix-socket response when Bun writes
++// the final bytes and closes in the same turn. Let them drain before ending.
++if (process.env.SNAPOTTER_DOPAME === "1") {
++  app.server.prependListener("request", (_request, response) => {
++    const end = response.end.bind(response);
++    let ending = false;
++    response.end = (function (
++      chunk?: string | Uint8Array | (() => void) | null,
++      encoding?: BufferEncoding | (() => void),
++      callback?: () => void,
++    ) {
++      if (ending) return response;
++      ending = true;
++      const done = typeof chunk === "function" ? chunk : typeof encoding === "function" ? encoding : callback;
++      if (typeof chunk === "string") response.write(chunk, typeof encoding === "string" ? encoding : undefined);
++      else if (chunk instanceof Uint8Array) response.write(chunk);
++      setTimeout(() => { if (!response.destroyed) end(done); }, 20);
++      return response;
++    }) as typeof response.end;
++  });
++}
++
+ // Image processing (especially AI batch) can run for tens of minutes.
+ // Node.js defaults to a 5-minute requestTimeout which kills long-running
+ // connections. Set a generous default; per-route overrides disable it entirely.
+@@ -714,7 +736,7 @@ app.get("/api/v1/readyz", async (_request, reply) => {
+ registerJobRoutes(app);
+ 
+ // Serve SPA in production
+-if (process.env.NODE_ENV === "production") {
++if (process.env.NODE_ENV === "production" && process.env.SNAPOTTER_DOPAME !== "1") {
+   await registerStatic(app);
+ }
+ 
+@@ -769,10 +791,13 @@ void warmQueueEvents().catch((err) => {
+ 
+ // Start
+ try {
+-  await app.listen({ port: env.PORT, host: "0.0.0.0" });
++  await app.listen({ port: env.PORT, host: "127.0.0.1" });
+ 
+-  const dispatcherResult = await initDispatcher();
+-  const gpuLine = gpuBootLine(dispatcherResult, gatherSystemProperties().gpu_present);
++  // The offline desktop package does not include the optional Python/AI models.
++  const dispatcherResult = { ready: false, gpu: false };
++  const gpuLine = process.env.SNAPOTTER_DOPAME === "1"
++    ? "[INFO] Optional Python AI tools are not bundled in the Dopame edition."
++    : gpuBootLine(dispatcherResult, gatherSystemProperties().gpu_present);
+   console.log(
+     [
+       `SnapOtter v${APP_VERSION} running on port ${env.PORT}`,
+@@ -794,7 +819,7 @@ try {
+ // Graceful shutdown
+ const SHUTDOWN_TIMEOUT_MS = 30000;
+ let shuttingDown = false;
+-async function shutdown(signal: string) {
++export async function shutdown(signal: string) {
+   if (shuttingDown) return;
+   shuttingDown = true;
+   stopInterruptedInstallRecovery();
+@@ -874,8 +899,10 @@ async function shutdown(signal: string) {
+   }
+ 
+   clearTimeout(forceExit);
+-  process.exit(0);
++  if (process.env.SNAPOTTER_DOPAME !== "1") process.exit(0);
+ }
+ 
+-process.on("SIGTERM", () => shutdown("SIGTERM"));
+-process.on("SIGINT", () => shutdown("SIGINT"));
++if (process.env.SNAPOTTER_DOPAME !== "1") {
++  process.on("SIGTERM", () => shutdown("SIGTERM"));
++  process.on("SIGINT", () => shutdown("SIGINT"));
++}
