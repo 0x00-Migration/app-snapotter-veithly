@@ -51,7 +51,7 @@ sh scripts/test-package.sh
 3. **视频转换格式**：选「视频转码」，选 `clip.mp4`，输出 WebM，点「转换文件」。保存 `.webm` 并用支持 VP9 的播放器打开；样例为 320×180、18 帧、约 1.5 秒。
 4. **批量任务实时进度**：选「批量转换图片」，选两个或更多 PNG，点「启动批量任务」。查看实时已处理数量或进度条，保存 ZIP 并确认每张图片都有独立的 WebP 输出。任务太快时可用较大图片或多选几张。
 
-[`scripts/test-package.sh`](scripts/test-package.sh) 在断网、非 root 的 Linux x86_64 容器中启动构建包，逐项检查输出及批量 SSE 的处理中与完成事件。四项桌面流程、四个动作和下面的新功能也已在 Linux x86_64 的 acdev 1.2.3 运行时通过测试。正式 Dopame OS 桌面的安装和总管审批由赛事验收确认。
+[`scripts/test-package.sh`](scripts/test-package.sh) 在断网、非 root 的 Linux x86_64 容器中启动构建包，逐项检查输出及批量 SSE 的处理中与完成事件，并确认关闭后重新启动能取回字节完全相同的 ZIP。四项桌面流程、四个动作和下面的新功能也已在 Linux x86_64 的 acdev 1.2.3 运行时通过测试。正式 Dopame OS 桌面的安装和总管审批由赛事验收确认。
 
 要重跑桌面测试，在有可用 Vulkan 驱动的 Linux x86_64 上，从仓库目录运行 `acdev dev --headless .acde`。看到界面的 **Local workbench** 入口后，在另一个终端运行 `bun scripts/desktop-check.mjs "$(pwd)/.acde"`。测试使用英文界面，通过语义控件和系统文件选择器操作，并检查实际保存的文件。
 
@@ -66,7 +66,7 @@ sh scripts/test-package.sh
 
 **总管能操作**：四种任务有可读名称，文件列表、输出格式、质量、进度和保存都可通过语义树定位。评测可直接按上面的四项步骤操作，无需点坐标或提供外部账号。
 
-**总管能调用**：把样本放进 Downloads 后，用相对路径让总管调用下列动作。程序只读取 Downloads 内明确指定的输入，不覆盖原件；结果保存在 `Downloads/SnapOtter Results/<任务 ID>/`，返回保存位置和字节数。批量动作另报进度和失败数。
+**总管能调用**：在提供 `acde:actions` 的运行时上，把样本放进 Downloads，再用相对路径调用下列动作。旧运行时仍可使用工作台，只是不注册总管动作。动作只读取 Downloads 内明确指定的输入，不覆盖原件；结果保存在 `Downloads/SnapOtter Results/<任务 ID>/`，返回保存位置和字节数。批量动作另报进度和失败数。
 
 | 动作 | 参数示例 |
 | --- | --- |

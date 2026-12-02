@@ -1,4 +1,3 @@
-import { actions } from 'acde:actions';
 import { readDownload, saveDownload, downloadPath } from './files.js';
 import { MAX_TOTAL, runJob, settingsFor, tools, validateFiles } from './jobs.js';
 
@@ -15,7 +14,13 @@ function unpack(tool, args) {
   return { files, settings: settingsFor(tool, format, quality) };
 }
 
-export function registerActions(waitForBackend) {
+export async function registerActions(waitForBackend) {
+  // Keep this dependency out of the startup module graph: older Dopame
+  // releases can run conversions but don't provide the action module.
+  const moduleId = new URL('acde:actions').href;
+  const { actions } = await import(moduleId).catch(() => ({}));
+  if (!actions) return;
+
   const names = {
     image: 'compress_convert_image', pdf: 'merge_pdf',
     video: 'transcode_video', batch: 'batch_convert_images',
