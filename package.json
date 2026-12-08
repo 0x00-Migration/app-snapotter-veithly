@@ -12,6 +12,6 @@
     "check": "acdev check --platform linux"
   },
   "devDependencies": {
-    "@acde/api": "https://dl.0x00.community/acdev/1.2.3/acde-api-1.2.3.tar.gz"
+    "@acde/api": "file:./.acde-sdk"
   }
 }
