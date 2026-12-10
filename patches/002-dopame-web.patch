@@ -54,7 +54,6 @@ index cf4e34e..d078e68 100644
  
  export function App() {
 diff --git a/apps/web/src/lib/app-url.ts b/apps/web/src/lib/app-url.ts
-index af6f0dc..148f42f 100644
 --- a/apps/web/src/lib/app-url.ts
 +++ b/apps/web/src/lib/app-url.ts
 @@ -5,7 +5,12 @@ export const BASE_PATH =
@@ -70,6 +69,17 @@ index af6f0dc..148f42f 100644
    return `${BASE_PATH}${path}`;
  }
  
+@@ -90,7 +95,10 @@ export function redirectIfUnprefixed(
+   location: Pick<Location, "pathname" | "search" | "hash" | "replace">,
+   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null = safeSessionStorage(),
+   now = Date.now(),
+ ): boolean {
++  // Dopame uses hash routing, including when a cold action launches at /.
++  // Replacing this document would tear down the in-flight action handler.
++  if (isDopame) return false;
+   const unprefixed = unprefixPathname(location.pathname);
+   if (unprefixed === null) {
+     try {
 diff --git a/apps/web/src/pages/home-page.tsx b/apps/web/src/pages/home-page.tsx
 index 237157e..b0e4b45 100644
 --- a/apps/web/src/pages/home-page.tsx

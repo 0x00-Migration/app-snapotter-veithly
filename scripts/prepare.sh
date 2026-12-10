@@ -25,6 +25,7 @@ cp -R src/desktop "$work/desktop"
 git -C upstream archive "$(git rev-parse :upstream)" | tar -x -C "$work/source"
 (cd "$work/source"; export GIT_CEILING_DIRECTORIES="$work"
  for patch in "$root"/patches/*.patch; do git apply "$patch"; done)
+bun scripts/test-dopame-routing.mjs "$work/source/apps/web/src/lib/app-url.ts"
 cp -R src/desktop "$work/source/apps/web/src/desktop"
 docker run --rm --platform linux/amd64 \
   --user "$(id -u):$(id -g)" -e HOME=/cache -e CI=true \
